@@ -26,6 +26,7 @@ import type {
   SessionDetail,
   SessionSummary,
   StreamEvent,
+  OpsSetting,
   TrendPoint,
   UsagePage,
   User,
@@ -95,6 +96,11 @@ export const api = {
     editKnowledge: (id: string, body: KnowledgeForm) => put<{ id: string }>(`/admin/knowledge/${id}`, body),
     exportKnowledge: () => get<KnowledgeBundle>('/admin/knowledge/export'),
     importKnowledge: (body: KnowledgeBundle) => post<{ imported: number }>('/admin/knowledge/import', body),
+
+    settings: () => get<OpsSetting[]>('/admin/settings'),
+    saveSetting: (key: string, value: boolean | number | string) =>
+      request<{ key: string; value: unknown }>(`/admin/settings/${key}`, { method: 'PUT', body: JSON.stringify({ value }) }),
+    resetSetting: (key: string) => request<{ key: string; value: unknown }>(`/admin/settings/${key}`, { method: 'DELETE' }),
 
     accounts: (q: Query) => get<Paged<Account> & { pending: number }>(`/admin/accounts?${qs(q)}`),
     reviewAccount: (id: number, action: 'approve' | 'reject' | 'disable' | 'enable') =>

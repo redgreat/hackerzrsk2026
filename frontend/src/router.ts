@@ -35,6 +35,7 @@ const router = createRouter({
         { path: 'recordings/:id', name: 'admin-recording', component: () => import('./views/admin/RecordingAdminDetailView.vue'), meta: { title: '录音详情 · 管理后台', guide: '先核对转写，再生成练习并审核。发布录音会开放可用练习，撤销发布会同步下架。' } },
         { path: 'exams', name: 'admin-exams', component: () => import('./views/admin/ExamAttemptsView.vue'), meta: { title: '考试管理 · 管理后台', guide: '在「考试题库」生成和审核合规题，在「考试成绩」查看员工答卷。' } },
         { path: 'exams/:id', name: 'admin-exam', component: () => import('./views/admin/ExamAttemptDetailView.vue'), meta: { title: '答卷详情 · 管理后台', guide: '查看这次考试抽到的题目和员工答案，交卷后可核对各部分得分与解析。' } },
+        { path: 'settings', name: 'admin-settings', component: () => import('./views/admin/SettingsView.vue'), meta: { title: '运维配置 · 管理后台' } },
         { path: 'knowledge', name: 'admin-knowledge', component: () => import('./views/admin/KnowledgeView.vue'), meta: { title: '话术知识库 · 管理后台', guide: '按分类管理脱敏话术。启用的话术供 AI 教练在求助和点评时参考，可用 JSON 跨环境迁移。' } },
       ],
     },

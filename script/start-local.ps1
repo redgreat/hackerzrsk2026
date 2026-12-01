@@ -17,7 +17,7 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw '请先启动 Docker Desktop，等待引擎就绪后重试。'
     }
-    docker compose -p hackerzrsk2026-local up -d --wait db
+    docker compose -f compose.local.yml -p hackerzrsk2026-local up -d --wait db
     if ($LASTEXITCODE -ne 0) { throw '数据库启动失败。' }
 
     Push-Location frontend

@@ -1,14 +1,21 @@
 """全局配置：唯一入口，全部来自环境变量 / backend/.env（嵌套字段用 `__` 分隔）。"""
 
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import (
+    BaseSettings,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+    YamlConfigSettingsSource,
+)
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 PROJECT_DIR = BACKEND_DIR.parent
+DEFAULT_CONFIG_PATH = PROJECT_DIR / "config" / "config.yml"
 DEV_JWT_SECRET = "dev-only-insecure-secret-change-me-in-prod"
 
 Purpose = Literal["customer", "evaluator", "coach", "hint", "analyst", "cleanup"]
@@ -104,8 +111,17 @@ class AuthSettings(BaseModel):
     require_approval: bool = True
 
 
+class SeedAdminSettings(BaseModel):
+    """init-db 时若该工号不存在则创建为管理员（已存在则不改动，避免覆盖已修改的密码）。"""
+
+    userid: str
+    name: str = "管理员"
+    password: str = Field(min_length=6, max_length=64)
+
+
 class RecordingSettings(BaseModel):
     """优质录音来源及派生练习配置。"""
+
     dbmcp_url: str = "https://mcp.lunz.cn/mcp/sse"
     dbmcp_key: str | None = None
     connection_id: int = 51
@@ -124,6 +140,23 @@ class Settings(BaseSettings):
         env_nested_delimiter="__",
         extra="ignore",
     )
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        explicit_path = os.getenv("CONFIG_PATH")
+        path = Path(explicit_path) if explicit_path else DEFAULT_CONFIG_PATH
+        if path.is_file():
+            return init_settings, env_settings, YamlConfigSettingsSource(settings_cls, yaml_file=path)
+        if explicit_path:
+            raise FileNotFoundError(path)
+        return init_settings, env_settings, dotenv_settings
 
     app_env: Literal["dev", "test", "prod"] = "dev"
     log_level: str = "INFO"
@@ -151,6 +184,7 @@ class Settings(BaseSettings):
     speech: SpeechSettings = SpeechSettings()
     wecom: WeComSettings = WeComSettings()
     auth: AuthSettings = AuthSettings()
+    seed_admin: SeedAdminSettings | None = None
     recordings: RecordingSettings = RecordingSettings()
 
     @property

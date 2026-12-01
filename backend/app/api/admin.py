@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, field_validator
 from app.api.deps import AdminDep, ContainerDep
 from app.core.errors import Conflict, NotFound
 from app.services import admin as svc
-from app.services import knowledge_scripts, rubrics, stats
+from app.services import knowledge_scripts, rubrics, settings_store, stats
 from app.services.scenarios import Dimension, Rubric
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -147,3 +147,24 @@ async def publish_rubric(body: RubricUpdate, c: ContainerDep, _: AdminDep) -> di
     async with c.session_factory() as db, db.begin():
         version = await rubrics.publish(db, rubric, body.base_version)
     return {"version": version}
+
+
+class SettingIn(BaseModel):
+    value: bool | int | float | str
+
+
+@router.get("/settings")
+async def settings_list(c: ContainerDep, _: AdminDep) -> list[dict]:
+    return await settings_store.list_items(c.session_factory, c.settings)
+
+
+@router.put("/settings/{key:path}")
+async def settings_save(key: str, body: SettingIn, c: ContainerDep, admin: AdminDep) -> dict:
+    value = await settings_store.save(c.session_factory, c.settings, key, body.value, admin.userid)
+    return {"key": key, "value": value}
+
+
+@router.delete("/settings/{key:path}")
+async def settings_reset(key: str, c: ContainerDep, admin: AdminDep) -> dict:
+    value = await settings_store.reset(c.session_factory, c.settings, key, admin.userid)
+    return {"key": key, "value": value}

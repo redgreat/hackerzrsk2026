@@ -21,6 +21,7 @@ const menus = [
   { path: '/admin/usage', label: '模型用量' },
   { path: '/admin/rubric', label: '评分标准' },
   { path: '/admin/knowledge', label: '话术知识库' },
+  { path: '/admin/settings', label: '运维配置' },
 ]
 
 function logout() {
