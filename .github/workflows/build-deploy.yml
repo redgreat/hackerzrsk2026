@@ -2,12 +2,18 @@ name: Build Docker Image (Quay)
 
 on:
   push:
+    branches:
+      - production
     tags:
       - 'v*'
       - 'test-*'
 
 permissions:
   contents: read
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   IMAGE: quay.io/zrsk/hackerzrsk2026
@@ -36,9 +42,9 @@ jobs:
           push: true
           provenance: false
           tags: |
-            ${{ env.IMAGE }}:${{ github.ref_name }}
-            ${{ startsWith(github.ref_name, 'v') && format('{0}:latest', env.IMAGE) || '' }}
+            ${{ env.IMAGE }}:${{ github.ref_type == 'branch' && format('test-sha-{0}', github.sha) || github.ref_name }}
+            ${{ github.ref_type == 'branch' && format('{0}:test-production', env.IMAGE) || (startsWith(github.ref_name, 'v') && format('{0}:latest', env.IMAGE) || '') }}
           build-args: |
-            APP_VERSION=${{ github.ref_name }}
+            APP_VERSION=${{ github.ref_type == 'branch' && github.sha || github.ref_name }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
