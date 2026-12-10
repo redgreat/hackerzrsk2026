@@ -131,6 +131,8 @@ class RecordingSettings(BaseModel):
     audio_base_url: str | None = None
     # AI 分析优质录音时使用的评分表
     rubric_id: str = "collection_default"
+    practice_selection_timeout_seconds: float = Field(240, gt=0)
+    practice_generation_timeout_seconds: float = Field(360, gt=0)
 
 
 class Settings(BaseSettings):

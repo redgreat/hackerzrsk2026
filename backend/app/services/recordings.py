@@ -1,6 +1,7 @@
 """优质录音的审核发布、学习和录音练习管理。"""
 
 import asyncio
+import logging
 import random
 import re
 import uuid
@@ -225,15 +226,17 @@ class RecordingService:
             if not lines:
                 raise AppError("没有可用于生成的转写片段")
             rubric = await current_rubric(db, self.settings.recordings.rubric_id)
+        stage = "筛选转写片段"
         with usage_scope() as usage:
             try:
-                async with asyncio.timeout(120):
+                async with asyncio.timeout(self.settings.recordings.practice_selection_timeout_seconds):
                     evidence = (
                         list(lines) if first is not None else await self._select_practice_evidence(lines)
                     )
                 if not evidence:
                     raise AppError("未找到可用于训练的片段")
-                async with asyncio.timeout(200):
+                stage = "生成练习草稿"
+                async with asyncio.timeout(self.settings.recordings.practice_generation_timeout_seconds):
                     drafts = await self.llm.structured(
                         "analyst",
                         [
@@ -251,7 +254,10 @@ class RecordingService:
                         GeneratedPractices,
                     )
             except TimeoutError as exc:
-                raise UpstreamError("生成练习超时，请重试或通过高级选项缩小片段范围") from exc
+                logging.getLogger(__name__).warning(
+                    "录音练习生成超时 recording_id=%s stage=%s segments=%s", rid, stage, len(lines)
+                )
+                raise UpstreamError(f"{stage}超时，请重试或通过高级选项缩小片段范围") from exc
             finally:
                 await self._record_usage(usage, user_id)
         async with self.sf() as db, db.begin():

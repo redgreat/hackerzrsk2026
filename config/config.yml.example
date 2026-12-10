@@ -85,3 +85,5 @@ wecom:
 recordings:
   dbmcp_key: null
   audio_base_url: null
+  practice_selection_timeout_seconds: 240
+  practice_generation_timeout_seconds: 360
