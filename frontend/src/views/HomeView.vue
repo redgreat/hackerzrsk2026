@@ -37,14 +37,16 @@ onMounted(async () => {
 
     <van-skeleton v-if="loading" :row="6" style="margin: 16px" />
 
-    <div v-if="!loading" class="card">
-      <label>分类方式
+    <div v-if="!loading" class="card filters">
+      <label>
+        <span>分类方式</span>
         <select v-model="filterBy" @change="filterValue = ''">
           <option value="department">业务背景</option>
           <option value="tags">练习类型</option>
         </select>
       </label>
-      <label> 筛选
+      <label>
+        <span>筛选</span>
         <select v-model="filterValue">
           <option value="">全部</option>
           <option v-for="option in options" :key="option" :value="option">{{ option }}</option>
@@ -74,6 +76,35 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 220px));
+  gap: 12px;
+}
+.filters label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: #4e5969;
+  font-size: 13px;
+  font-weight: 600;
+}
+.filters select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid #d6e2f3;
+  border-radius: 10px;
+  background-color: #f4f8ff;
+  color: #1d3557;
+  font: inherit;
+  font-size: 16px;
+}
+.filters select:focus-visible {
+  outline: 2px solid #1f6feb;
+  outline-offset: 2px;
+}
 .hero {
   padding: 28px 20px 18px;
   background: linear-gradient(135deg, #1f6feb, #5b9bff);
