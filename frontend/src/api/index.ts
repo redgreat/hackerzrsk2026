@@ -66,7 +66,7 @@ export const api = {
   sessions: (offset = 0, limit = 30) => get<SessionSummary[]>(`/sessions?${qs({ offset, limit })}`),
   hint: (id: string) => post<{ hint: string }>(`/sessions/${id}/hint`),
   end: (id: string) => post<Report>(`/sessions/${id}/end`),
-  report: (id: string) => get<Report>(`/sessions/${id}/report`),
+  report: (id: string) => get<Report | null>(`/sessions/${id}/report`),
 
   myStats: () => get<MyStats>('/stats/me'),
 

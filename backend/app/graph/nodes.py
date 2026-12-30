@@ -165,7 +165,7 @@ async def customer_reply(state: PracticeState, runtime: Runtime[PracticeContext]
             [
                 piece
                 async for piece in ctx.llm.stream_text(
-                    "customer", [SystemMessage(content=system), *state["messages"]]
+                    "customer", [SystemMessage(content=system), *state["messages"][-13:]]
                 )
             ]
         ).strip()

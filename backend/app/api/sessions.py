@@ -7,7 +7,6 @@ from fastapi.sse import EventSourceResponse
 from pydantic import BaseModel, Field
 
 from app.api.deps import ContainerDep, UserDep
-from app.core.errors import NotFound
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 
@@ -62,8 +61,5 @@ async def end_session(sid: uuid.UUID, c: ContainerDep, user: UserDep) -> dict:
 
 
 @router.get("/{sid}/report")
-async def get_report(sid: uuid.UUID, c: ContainerDep, user: UserDep) -> dict:
-    report = await c.practice.report(sid, user)
-    if report is None:
-        raise NotFound("报告尚未生成")
-    return report
+async def get_report(sid: uuid.UUID, c: ContainerDep, user: UserDep) -> dict | None:
+    return await c.practice.report(sid, user)

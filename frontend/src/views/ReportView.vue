@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { api } from '@/api'
-import { ApiError } from '@/api/http'
 import LineTrend from '@/components/LineTrend.vue'
 import ScoreRadar from '@/components/ScoreRadar.vue'
 import type { Message, Report } from '@/types'
@@ -20,30 +19,43 @@ const waiting = ref(false)
 const showTranscript = ref(false)
 let timer: number | undefined
 let tries = 0
+let disposed = false
+const loadError = ref('')
 
 const userSaid = computed(() => new Map(messages.value.filter((m) => m.role === 'user').map((m) => [m.turn, m.content])))
 const trustLabels = computed(() => report.value?.trust_curve.map((_, i) => (i === 0 ? '开场' : `第${i}轮`)) ?? [])
 
 async function load() {
+  loadError.value = ''
   try {
     report.value = await api.report(sid)
+    if (disposed) return
+    if (!report.value) {
+      waiting.value = tries++ < 30
+      if (waiting.value) timer = window.setTimeout(load, 2000)
+      else loadError.value = '报告还未生成，请稍后刷新查看。'
+      return
+    }
     waiting.value = false
     const s = await api.session(sid)
     messages.value = s.messages
     examAttemptId.value = s.exam_attempt_id
   } catch (e) {
-    if (e instanceof ApiError && e.status === 404 && tries++ < 30) {
-      waiting.value = true
-      timer = window.setTimeout(load, 2000)
-    } else {
-      waiting.value = false
-      showFailToast((e as Error).message)
-    }
+    waiting.value = false
+    if (!disposed) loadError.value = (e as Error).message
   }
 }
 
 onMounted(load)
-onBeforeUnmount(() => window.clearTimeout(timer))
+onBeforeUnmount(() => {
+  disposed = true
+  window.clearTimeout(timer)
+})
+
+function retryLoad() {
+  tries = 0
+  void load()
+}
 
 async function again() {
   if (!report.value) return
@@ -66,6 +78,9 @@ async function again() {
     <p class="page-guide">先看分项和改进建议，再回到逐轮点评对照自己的原话，找出下次可以改进的一个动作。</p>
 
     <van-loading v-if="waiting" vertical class="wait">AI 教练正在评分，请稍候…</van-loading>
+    <van-empty v-else-if="loadError" :description="loadError">
+      <van-button size="small" plain type="primary" @click="retryLoad">重新查看</van-button>
+    </van-empty>
 
     <template v-if="report">
       <div class="card hero">
