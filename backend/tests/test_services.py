@@ -100,8 +100,21 @@ async def test_reasoning_only_reply_raises(monkeypatch: pytest.MonkeyPatch, fini
         additional_kwargs={"reasoning_content": "先分析客户的诉求……"},
         response_metadata={"finish_reason": finish_reason},
     )
-    monkeypatch.setattr(gw, "chat_model", lambda purpose: _FixedModel(message))
+    monkeypatch.setattr(gw, "chat_model", lambda purpose, **_: _FixedModel(message))
     with usage_scope() as usage, pytest.raises(UpstreamError, match="长度上限|没有返回内容"):
         await gw.text("hint", [HumanMessage(content="下一句怎么说")])
     assert usage.records[0].purpose == "hint"
     assert [piece async for piece in gw.stream_text("customer", [HumanMessage(content="你好")])] == []
+
+
+def test_structured_call_drops_token_limit_and_uses_schema():
+    gw = _openai_gateway(model="qwen4-max", coach={"max_tokens": 3000})
+    assert gw.chat_model("coach").extra_body["max_tokens"] == 3000
+    assert "max_tokens" not in gw.chat_model("coach", token_limit=False).extra_body
+    schema_bind, json_bind = gw._structured_formats("coach", _Strict)
+    assert schema_bind["response_format"]["type"] == "json_schema"
+    assert schema_bind["response_format"]["json_schema"]["name"] == "_Strict"
+    assert json_bind["response_format"]["type"] == "json_object"
+    assert _openai_gateway(model="deepseek-chat")._structured_formats("coach", _Strict) == [
+        {"response_format": {"type": "json_object"}}
+    ]

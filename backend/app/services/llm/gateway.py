@@ -26,6 +26,8 @@ from app.services.llm.usage import UsageRecord, record_usage, token_cost
 logger = logging.getLogger(__name__)
 # 千问混合思考模型（qwen3 及以后，含 qwen3.8、qwen4）默认先思考再回复
 _QWEN_HYBRID = re.compile(r"qwen-?([3-9]|\d{2,})")
+# 这些模型支持 JSON Schema 结构化输出；JSON Object 只保证是 JSON，不保证字段和类型
+_JSON_SCHEMA_MODEL = re.compile(r"qwen-?(?:4|3\.[7-9])|deepseek-v4")
 
 
 def reply_text(content: object) -> str:
@@ -59,14 +61,14 @@ class LLMGateway:
         return self.cfg.for_purpose(purpose).model or self.cfg.model
 
     @cache  # noqa: B019 - 网关为进程级单例
-    def chat_model(self, purpose: Purpose) -> BaseChatModel:
+    def chat_model(self, purpose: Purpose, *, token_limit: bool = True) -> BaseChatModel:
         pc = self.cfg.for_purpose(purpose)
         if self.cfg.provider == "stub":
             return StubChatModel(purpose=purpose)
         from langchain_openai import ChatOpenAI
 
         extra_body = {
-            **({"max_tokens": pc.max_tokens} if pc.max_tokens else {}),
+            **({"max_tokens": pc.max_tokens} if token_limit and pc.max_tokens else {}),
             **(self.cfg.extra_body or {}),
             **(pc.extra_body or {}),
         }
@@ -128,9 +130,11 @@ class LLMGateway:
     async def text(self, purpose: Purpose, messages: Sequence[BaseMessage]) -> str:
         return await self._invoke(purpose, self._prepare(messages))
 
-    async def _invoke(self, purpose: Purpose, messages: list[BaseMessage], **bind) -> str:
+    async def _invoke(
+        self, purpose: Purpose, messages: list[BaseMessage], *, token_limit: bool = True, **bind
+    ) -> str:
         started = time.perf_counter()
-        model = self.chat_model(purpose)
+        model = self.chat_model(purpose, token_limit=token_limit)
         msg = None
         try:
             msg = await (model.bind(**bind) if bind else model).ainvoke(messages)
@@ -159,6 +163,26 @@ class LLMGateway:
         )
         return meta
 
+    def _structured_formats(self, purpose: Purpose, schema: type[BaseModel]) -> list[dict]:
+        if self.cfg.provider == "stub":
+            return [{}]
+        json_object = {"response_format": {"type": "json_object"}}
+        if not _JSON_SCHEMA_MODEL.search(self.model_name(purpose).lower()):
+            return [json_object]
+        return [
+            {
+                "response_format": {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": schema.__name__,
+                        "strict": True,
+                        "schema": schema.model_json_schema(),
+                    },
+                }
+            },
+            json_object,
+        ]
+
     async def structured[T: BaseModel](
         self, purpose: Purpose, messages: Sequence[BaseMessage], schema: type[T], retries: int = 1
     ) -> T:
@@ -166,19 +190,34 @@ class LLMGateway:
         instruction = SystemMessage(
             content=f"只输出一个 JSON 对象，不要输出任何解释或 Markdown 代码块。JSON 必须符合以下 JSON Schema：\n{schema_text}"
         )
-        convo = [*self._prepare(messages), instruction]
-        bind = {} if self.cfg.provider == "stub" else {"response_format": {"type": "json_object"}}
+        base = [*self._prepare(messages), instruction]
+        formats = self._structured_formats(purpose, schema)
         last_err: Exception | None = None
-        for _ in range(retries + 1):
-            raw = await self._invoke(purpose, convo, **bind)
-            try:
-                return schema.model_validate_json(_extract_json(raw))
-            except (ValueError, ValidationError) as exc:
-                last_err = exc
-                logger.warning("结构化输出解析失败 purpose=%s: %s", purpose, str(exc)[:200])
-                convo = [
-                    *convo,
-                    AIMessage(content=raw),
-                    HumanMessage(content=f"上次输出不符合要求：{str(exc)[:300]}。请重新只输出合法 JSON。"),
-                ]
+        for index, bind in enumerate(formats):
+            convo = list(base)
+            for _ in range(retries + 1):
+                try:
+                    # 结构化输出不能设 max_tokens，截断后的 JSON 无法解析
+                    raw = await self._invoke(purpose, convo, token_limit=False, **bind)
+                except UpstreamError as exc:
+                    last_err = exc
+                    if index + 1 < len(formats):
+                        logger.warning("JSON Schema 调用失败，改用 JSON Object purpose=%s", purpose)
+                        break
+                    raise
+                try:
+                    return schema.model_validate_json(_extract_json(raw))
+                except (ValueError, ValidationError) as exc:
+                    last_err = exc
+                    logger.warning("结构化输出解析失败 purpose=%s: %s", purpose, str(exc)[:200])
+                    convo = [
+                        *convo,
+                        AIMessage(content=raw),
+                        HumanMessage(
+                            content=f"上次输出不符合要求：{str(exc)[:300]}。请重新只输出合法 JSON。"
+                        ),
+                    ]
+            else:
+                if index + 1 < len(formats):
+                    logger.warning("JSON Schema 结果不符合结构，改用 JSON Object purpose=%s", purpose)
         raise UpstreamError("AI 输出格式异常，请重试") from last_err
