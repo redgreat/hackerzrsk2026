@@ -17,7 +17,6 @@ const busy = ref(false)
 const ending = ref(false)
 const retryReport = ref(false)
 const input = ref('')
-const currentHint = ref<Message | null>(null)
 const voiceMode = ref(false)
 const asrEnabled = ref(false)
 
@@ -167,7 +166,6 @@ async function askHint() {
   try {
     const { hint } = await api.hint(sid)
     push('hint', hint)
-    currentHint.value = messages.value.at(-1) ?? null
   } catch (e) {
     showFailToast((e as Error).message)
   } finally {
@@ -226,7 +224,7 @@ async function endPractice() {
       <template v-for="m in messages" :key="m.seq">
         <div v-if="m.role === 'hint'" class="hint">
           <van-icon name="bulb-o" /> 教练提示：{{ m.content }}
-          <div v-if="m === currentHint && m === messages.at(-1) && !retryReport && !ending">
+          <div v-if="m === messages.at(-1) && session?.mode !== 'exam' && !retryReport && !ending">
             <van-button
               size="mini"
               plain
