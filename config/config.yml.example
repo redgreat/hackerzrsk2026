@@ -40,7 +40,7 @@ llm:
   model: qwen-plus
   timeout_seconds: 60
   max_retries: 2
-  # 厂商额外参数，例如关闭深度思考
+  # 厂商额外参数。千问混合思考模型（qwen3 及以后）未配置时会自动关闭深度思考
   # extra_body: {"enable_thinking": false}
   # 单价（元/百万 token），用于成本统计
   pricing:

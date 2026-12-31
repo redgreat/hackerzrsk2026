@@ -8,6 +8,7 @@
 
 import json
 import logging
+import re
 import time
 from collections.abc import AsyncIterator, Sequence
 from functools import cache
@@ -23,6 +24,21 @@ from app.services.llm.stub import StubChatModel
 from app.services.llm.usage import UsageRecord, record_usage, token_cost
 
 logger = logging.getLogger(__name__)
+# 千问混合思考模型（qwen3 及以后，含 qwen3.8、qwen4）默认先思考再回复
+_QWEN_HYBRID = re.compile(r"qwen-?([3-9]|\d{2,})")
+
+
+def reply_text(content: object) -> str:
+    """取出回复正文。思考内容在 reasoning_content 中，不属于回复。"""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(
+            block if isinstance(block, str) else str(block.get("text") or "")
+            for block in content
+            if isinstance(block, str) or (isinstance(block, dict) and block.get("type", "text") == "text")
+        )
+    return ""
 
 
 def _extract_json(text: str) -> str:
@@ -54,8 +70,8 @@ class LLMGateway:
             **(self.cfg.extra_body or {}),
             **(pc.extra_body or {}),
         }
-        # 通义 Qwen3 默认会先深度思考，对练会被拖慢；未显式配置时关闭。
-        if "qwen3" in self.model_name(purpose).lower() and "enable_thinking" not in extra_body:
+        # 混合思考模型默认先深度思考，对练会被拖慢，思考还会占满 max_tokens 导致正文为空；未显式配置时关闭。
+        if _QWEN_HYBRID.search(self.model_name(purpose).lower()) and "enable_thinking" not in extra_body:
             extra_body["enable_thinking"] = False
         return ChatOpenAI(
             model=self.model_name(purpose),
@@ -98,13 +114,16 @@ class LLMGateway:
         try:
             async for chunk in self.chat_model(purpose).astream(self._prepare(messages)):
                 full = chunk if full is None else full + chunk
-                if isinstance(chunk.content, str) and chunk.content:
-                    yield chunk.content
+                if piece := reply_text(chunk.content):
+                    yield piece
         except Exception as exc:
             logger.exception("模型流式调用失败 purpose=%s", purpose)
             raise UpstreamError("AI 服务暂时不可用，请稍后重试") from exc
         finally:
             self._record(purpose, full, started)
+        # 客户回复节点会在没有正文时改用兜底话术
+        if full is None or not reply_text(full.content).strip():
+            self._log_empty(purpose, full)
 
     async def text(self, purpose: Purpose, messages: Sequence[BaseMessage]) -> str:
         return await self._invoke(purpose, self._prepare(messages))
@@ -120,7 +139,25 @@ class LLMGateway:
             raise UpstreamError("AI 服务暂时不可用，请稍后重试") from exc
         finally:
             self._record(purpose, msg, started)
-        return msg.content if isinstance(msg.content, str) else str(msg.content)
+        text = reply_text(msg.content)
+        if not text.strip():
+            meta = self._log_empty(purpose, msg)
+            if meta.get("finish_reason") == "length":
+                raise UpstreamError("AI 输出达到长度上限，请重试")
+            raise UpstreamError("AI 没有返回内容，请重试")
+        return text
+
+    def _log_empty(self, purpose: Purpose, msg: AIMessage | AIMessageChunk | None) -> dict:
+        meta = msg.response_metadata if msg is not None else {}
+        reasoning = msg.additional_kwargs.get("reasoning_content") if msg is not None else ""
+        logger.warning(
+            "模型未返回正文 purpose=%s model=%s finish_reason=%s reasoning_chars=%s",
+            purpose,
+            self.model_name(purpose),
+            meta.get("finish_reason"),
+            len(str(reasoning or "")),
+        )
+        return meta
 
     async def structured[T: BaseModel](
         self, purpose: Purpose, messages: Sequence[BaseMessage], schema: type[T], retries: int = 1

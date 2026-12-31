@@ -257,6 +257,8 @@ async def hint(state: PracticeState, runtime: Runtime[PracticeContext]) -> dict:
     profile = describe_profile(await load_profile(runtime.store, state["user_id"]))
     system, user = hint_messages_text(scenario, rubric, state["open_objections"], transcript, refs, profile)
     text = (await ctx.llm.text("hint", [SystemMessage(content=system), HumanMessage(content=user)])).strip()
+    if not text:
+        raise UpstreamError("教练提示生成失败，请再点一次求助")
     runtime.stream_writer({"type": "hint", "text": text})
     return {
         "hints_used": state["hints_used"] + 1,

@@ -224,7 +224,9 @@ async function endPractice() {
       <template v-for="m in messages" :key="m.seq">
         <div v-if="m.role === 'hint'" class="hint">
           <van-icon name="bulb-o" /> 教练提示：{{ m.content }}
-          <div v-if="m === messages.at(-1) && session?.mode !== 'exam' && !retryReport && !ending">
+          <div
+            v-if="m.content.trim() && m === messages.at(-1) && session?.mode !== 'exam' && !retryReport && !ending"
+          >
             <van-button
               size="mini"
               plain
