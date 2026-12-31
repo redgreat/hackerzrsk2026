@@ -116,6 +116,7 @@ export interface Overview {
 
 export type StreamEvent =
   | { type: 'token'; text: string }
+  | { type: 'rewrite'; text: string }
   | { type: 'hint'; text: string }
   | { type: 'status'; status: Outcome }
   | { type: 'report_ready'; total_score: number }

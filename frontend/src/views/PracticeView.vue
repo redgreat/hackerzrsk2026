@@ -91,6 +91,9 @@ async function send(text: string) {
       if (ev.type === 'token') {
         streaming.value += ev.text
         scrollBottom()
+      } else if (ev.type === 'rewrite') {
+        streaming.value = ev.text
+        scrollBottom()
       } else if (ev.type === 'status') {
         ending.value = true
       } else if (ev.type === 'error') {

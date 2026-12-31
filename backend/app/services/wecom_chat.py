@@ -193,6 +193,8 @@ class WeComChatBot:
         async for ev in events:
             if ev["type"] == "token":
                 parts.append(ev["text"])
+            elif ev["type"] == "rewrite":
+                parts = [ev["text"]]
             elif ev["type"] == "error":
                 errors.append(ev["message"])
             elif ev["type"] == "done":

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { api } from '@/api'
+import { ApiError } from '@/api/http'
 import LineTrend from '@/components/LineTrend.vue'
 import ScoreRadar from '@/components/ScoreRadar.vue'
 import type { Message, Report } from '@/types'
@@ -31,7 +32,7 @@ async function load() {
     report.value = await api.report(sid)
     if (disposed) return
     if (!report.value) {
-      waiting.value = tries++ < 30
+      waiting.value = tries++ < 60
       if (waiting.value) timer = window.setTimeout(load, 2000)
       else loadError.value = '报告还未生成，请稍后刷新查看。'
       return
@@ -41,8 +42,14 @@ async function load() {
     messages.value = s.messages
     examAttemptId.value = s.exam_attempt_id
   } catch (e) {
+    if (disposed) return
+    if (e instanceof ApiError && (e.status === 404 || e.status === 409) && tries++ < 60) {
+      waiting.value = true
+      timer = window.setTimeout(load, 2000)
+      return
+    }
     waiting.value = false
-    if (!disposed) loadError.value = (e as Error).message
+    loadError.value = (e as Error).message
   }
 }
 

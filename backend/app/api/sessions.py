@@ -45,7 +45,7 @@ async def get_session(sid: uuid.UUID, c: ContainerDep, user: UserDep) -> dict:
 async def send_message(
     sid: uuid.UUID, body: MessageIn, c: ContainerDep, user: UserDep
 ) -> EventSourceResponse:
-    """SSE 事件：token（客户回复片段）/ status / report_ready / error / done。"""
+    """SSE 事件：token（客户回复片段）/ rewrite（出戏后改写）/ status / report_ready / error / done。"""
     events = await c.practice.open_message_stream(sid, user, body.text)
     return EventSourceResponse(_sse(events), headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 

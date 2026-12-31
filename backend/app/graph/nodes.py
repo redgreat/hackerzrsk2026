@@ -25,6 +25,61 @@ def _seq(state: PracticeState) -> int:
     return len(state.get("transcript", []))
 
 
+_SENTENCE_END = tuple("。！？!?~…")
+
+
+def _coach_timeout(ctx: PracticeContext) -> float:
+    cfg = ctx.llm.cfg
+    configured = cfg.for_purpose("coach").timeout_seconds or cfg.timeout_seconds
+    return max(90.0, float(configured))
+
+
+def _customer_fallback(scenario: Scenario, status: str, redirect: str) -> str:
+    return {
+        "deal": scenario.deal_line,
+        "hangup": scenario.hangup_line,
+        "max_turns": "我这会儿还有事，咱们下次再说吧。",
+    }.get(status, redirect)
+
+
+async def _stream_customer_reply(
+    ctx: PracticeContext,
+    runtime: Runtime[PracticeContext],
+    messages: list,
+    fallback: str,
+) -> str:
+    """边生成边推送客户回复；一旦检测出戏，改为兜底话术，避免把模型身份发给前端。"""
+    pieces: list[str] = []
+    pending = ""
+    emitted = False
+    tainted = False
+    async for piece in ctx.llm.stream_text("customer", messages):
+        if not piece:
+            continue
+        pieces.append(piece)
+        if tainted:
+            continue
+        pending += piece
+        snapshot = "".join(pieces)
+        if rules.leaves_customer_role(snapshot):
+            tainted = True
+            continue
+        if not emitted and len(pending) < 12 and not pending.endswith(_SENTENCE_END):
+            continue
+        runtime.stream_writer({"type": "token", "text": pending})
+        pending = ""
+        emitted = True
+    text = "".join(pieces).strip()
+    if not text or rules.leaves_customer_role(text):
+        runtime.stream_writer({"type": "rewrite" if emitted else "token", "text": fallback})
+        return fallback
+    if pending:
+        runtime.stream_writer({"type": "token", "text": pending})
+    elif not emitted:
+        runtime.stream_writer({"type": "token", "text": text})
+    return text
+
+
 def _scenario(state: PracticeState, ctx: PracticeContext) -> Scenario:
     if snapshot := state.get("scenario_snapshot"):
         return Scenario.model_validate(snapshot["scenario"])
@@ -161,21 +216,14 @@ async def customer_reply(state: PracticeState, runtime: Runtime[PracticeContext]
         system = customer_system(
             scenario, state["trust"], state["open_objections"], state["resolved_objections"], state["status"]
         )
-        text = "".join(
-            [
-                piece
-                async for piece in ctx.llm.stream_text(
-                    "customer", [SystemMessage(content=system), *state["messages"][-13:]]
-                )
-            ]
-        ).strip()
-        if not text or rules.leaves_customer_role(text):
-            text = {
-                "deal": scenario.deal_line,
-                "hangup": scenario.hangup_line,
-                "max_turns": "我这会儿还有事，咱们下次再说吧。",
-            }.get(state["status"], redirect)
-    runtime.stream_writer({"type": "token", "text": text})
+        text = await _stream_customer_reply(
+            ctx,
+            runtime,
+            [SystemMessage(content=system), *state["messages"][-13:]],
+            _customer_fallback(scenario, state["status"], redirect),
+        )
+    else:
+        runtime.stream_writer({"type": "token", "text": text})
     update = {
         "transcript": [{"seq": _seq(state), "role": "customer", "turn": state["turn"], "content": text}]
     }
@@ -250,7 +298,7 @@ async def coach_report(state: PracticeState, runtime: Runtime[PracticeContext]) 
         profile = describe_profile(await load_profile(runtime.store, state["user_id"]))
         system, user = coach_messages_text(scenario, rubric, {**state, "status": status}, refs, profile)
         try:
-            async with asyncio.timeout(30):
+            async with asyncio.timeout(_coach_timeout(ctx)):
                 out = await ctx.llm.structured(
                     "coach", [SystemMessage(content=system), HumanMessage(content=user)], CoachOutput
                 )

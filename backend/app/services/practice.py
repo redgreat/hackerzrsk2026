@@ -54,11 +54,11 @@ class PracticeService:
             raise Forbidden("无权访问该练习")
         return sess
 
-    async def _acquire(self, sid: uuid.UUID) -> asyncio.Lock:
+    async def _acquire(self, sid: uuid.UUID, *, wait: bool = False) -> asyncio.Lock:
         lock = self._locks.setdefault(sid, asyncio.Lock())
-        if lock.locked():
+        if lock.locked() and not wait:
             raise Conflict("上一条消息还在处理中，请稍候")
-        await lock.acquire()  # 未被占用时立即获得，不会让出事件循环
+        await lock.acquire()  # wait=False 且未被占用时立即获得，不会让出事件循环
         return lock
 
     async def _next_nodes(self, sid: uuid.UUID) -> tuple[str, ...]:
@@ -246,8 +246,13 @@ class PracticeService:
             sess = await self._owned(db, sid, user)
             if sess.report:
                 return sess.report
-        lock = await self._acquire(sid)
+        lock = await self._acquire(sid, wait=True)
         try:
+            async with self.sf() as db:
+                sess = await self._owned(db, sid, user)
+                if sess.report:
+                    lock.release()
+                    return sess.report
             nxt = await self._next_nodes(sid)
             if "wait_input" in nxt:
                 cmd = Command(resume={"type": "end"})
@@ -256,7 +261,8 @@ class PracticeService:
             else:
                 raise Conflict("报告正在生成中，请稍候")
         except BaseException:
-            lock.release()
+            if lock.locked():
+                lock.release()
             raise
         values = await self._run_command(sid, user, cmd, lock)
         return values["report"]
@@ -333,7 +339,62 @@ class PracticeService:
 
     async def report(self, sid: uuid.UUID, user: User) -> dict | None:
         async with self.sf() as db:
+            sess = await self._owned(db, sid, user)
+            if sess.report:
+                return sess.report
+            status = sess.status
+        await self._resume_report_if_idle(sid, user, status)
+        async with self.sf() as db:
             return (await self._owned(db, sid, user)).report
+
+    async def _resume_report_if_idle(self, sid: uuid.UUID, user: User, status: str) -> None:
+        """报告页轮询时补跑未完成的评分，避免前端一直拿到空报告。"""
+        lock = self._locks.setdefault(sid, asyncio.Lock())
+        if lock.locked():
+            return
+        try:
+            nxt = await self._next_nodes(sid)
+        except Exception:
+            logger.exception("读取陪练检查点失败 session=%s", sid)
+            return
+        if "coach_report" in nxt:
+            cmd = None
+        elif status != "ongoing" and "wait_input" in nxt:
+            cmd = Command(resume={"type": "end"})
+        elif not nxt:
+            values = (await self.graph.aget_state(self._config(sid))).values
+            if values.get("report"):
+                await self._persist(sid, user.id, values, UsageScope())
+            return
+        else:
+            return
+        if lock.locked():
+            return
+        await lock.acquire()
+        try:
+            async with self.sf() as db:
+                if (await self._owned(db, sid, user)).report:
+                    lock.release()
+                    return
+            nxt = await self._next_nodes(sid)
+            if "coach_report" in nxt:
+                cmd = None
+            elif status != "ongoing" and "wait_input" in nxt:
+                cmd = Command(resume={"type": "end"})
+            else:
+                lock.release()
+                return
+        except BaseException:
+            if lock.locked():
+                lock.release()
+            raise
+
+        async def sink(_: dict) -> None:
+            return None
+
+        task = asyncio.create_task(self._run_locked(sid, user, cmd, lock, sink))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
 
     async def list_sessions(self, user: User, limit: int = 30, offset: int = 0) -> list[dict]:
         async with self.sf() as db:

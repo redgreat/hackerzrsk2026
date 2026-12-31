@@ -45,8 +45,10 @@ async def test_message_hint_end_flow(graph, ctx, store):
             ),
             cfg,
         )
-    tokens = "".join(e["text"] for e in events if e["type"] == "token")
+    token_events = [e for e in events if e["type"] == "token"]
+    tokens = "".join(e["text"] for e in token_events)
     assert tokens
+    assert len(token_events) >= 2
     assert {r.purpose for r in usage.records} == {"evaluator", "customer"}
     assert usage.prompt_tokens > 0
 

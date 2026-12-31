@@ -49,6 +49,14 @@ class LLMGateway:
             return StubChatModel(purpose=purpose)
         from langchain_openai import ChatOpenAI
 
+        extra_body = {
+            **({"max_tokens": pc.max_tokens} if pc.max_tokens else {}),
+            **(self.cfg.extra_body or {}),
+            **(pc.extra_body or {}),
+        }
+        # 通义 Qwen3 默认会先深度思考，对练会被拖慢；未显式配置时关闭。
+        if "qwen3" in self.model_name(purpose).lower() and "enable_thinking" not in extra_body:
+            extra_body["enable_thinking"] = False
         return ChatOpenAI(
             model=self.model_name(purpose),
             base_url=self.cfg.base_url or None,
@@ -58,11 +66,7 @@ class LLMGateway:
             max_retries=self.cfg.max_retries,
             stream_usage=True,
             # 国内厂商普遍只识别 max_tokens（不识别 max_completion_tokens），经 extra_body 直传
-            extra_body={
-                **({"max_tokens": pc.max_tokens} if pc.max_tokens else {}),
-                **(self.cfg.extra_body or {}),
-                **(pc.extra_body or {}),
-            },
+            extra_body=extra_body,
         )
 
     def _prepare(self, messages: Sequence[BaseMessage]) -> list[BaseMessage]:
