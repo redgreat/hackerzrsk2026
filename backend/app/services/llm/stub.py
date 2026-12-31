@@ -163,7 +163,7 @@ def _stub_analyst(system: str, user: str) -> dict:
 
 
 def _stub_hint() -> str:
-    return "先接住客户情绪，再用一个具体问题澄清诉求，例如：“我理解您很着急，您现在最需要我先确认进度，还是先给出临时处理办法？”"
+    return "我理解您很着急。您现在最希望我先帮您确认哪一步？"
 
 
 class StubChatModel(BaseChatModel):

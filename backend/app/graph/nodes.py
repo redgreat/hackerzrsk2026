@@ -243,15 +243,19 @@ async def _references(ctx: PracticeContext, query: str, scenario_id: str, k: int
 async def hint(state: PracticeState, runtime: Runtime[PracticeContext]) -> dict:
     ctx = runtime.context
     scenario = _scenario(state, ctx)
-    last_customer = next(
-        (t["content"] for t in reversed(state.get("transcript", [])) if t["role"] == "customer"), ""
-    )
+    rubric = _rubric(state, ctx, scenario)
+    transcript = state.get("transcript", [])
+    recent = [
+        t["content"][:240]
+        for t in transcript
+        if t["role"] in {"user", "customer"} and not (t.get("meta") or {}).get("off_topic")
+    ][-4:]
     open_texts = " ".join(o.text for oid in state["open_objections"] if (o := scenario.objection(oid)))
-    refs = await _references(ctx, f"{last_customer} {open_texts}", scenario.id, 2)
-    profile = describe_profile(await load_profile(runtime.store, state["user_id"]))
-    system, user = hint_messages_text(
-        scenario, state["open_objections"], state.get("transcript", []), refs, profile
+    refs = await _references(
+        ctx, " ".join([scenario.name, scenario.goal, open_texts, *recent]), scenario.id, 4
     )
+    profile = describe_profile(await load_profile(runtime.store, state["user_id"]))
+    system, user = hint_messages_text(scenario, rubric, state["open_objections"], transcript, refs, profile)
     text = (await ctx.llm.text("hint", [SystemMessage(content=system), HumanMessage(content=user)])).strip()
     runtime.stream_writer({"type": "hint", "text": text})
     return {

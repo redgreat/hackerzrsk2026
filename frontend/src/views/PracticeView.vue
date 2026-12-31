@@ -17,6 +17,7 @@ const busy = ref(false)
 const ending = ref(false)
 const retryReport = ref(false)
 const input = ref('')
+const currentHint = ref<Message | null>(null)
 const voiceMode = ref(false)
 const asrEnabled = ref(false)
 
@@ -166,6 +167,7 @@ async function askHint() {
   try {
     const { hint } = await api.hint(sid)
     push('hint', hint)
+    currentHint.value = messages.value.at(-1) ?? null
   } catch (e) {
     showFailToast((e as Error).message)
   } finally {
@@ -222,7 +224,18 @@ async function endPractice() {
 
     <div ref="listEl" class="list">
       <template v-for="m in messages" :key="m.seq">
-        <div v-if="m.role === 'hint'" class="hint"><van-icon name="bulb-o" /> 教练提示：{{ m.content }}</div>
+        <div v-if="m.role === 'hint'" class="hint">
+          <van-icon name="bulb-o" /> 教练提示：{{ m.content }}
+          <div v-if="m === currentHint && m === messages.at(-1) && !retryReport && !ending">
+            <van-button
+              size="mini"
+              plain
+              type="primary"
+              :disabled="busy || !!input.trim()"
+              @click="voiceMode = false; input = m.content"
+            >填入输入框</van-button>
+          </div>
+        </div>
         <div v-else class="msg" :class="m.role">
           <div class="avatar">{{ m.role === 'customer' ? session?.persona?.name.slice(0, 1) : '我' }}</div>
           <div class="bubble">{{ m.content }}</div>
